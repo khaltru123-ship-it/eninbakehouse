@@ -78,7 +78,7 @@
 <div class="cursor" aria-hidden="true">View</div>
 <script src="js/main.js"></script><script src="js/animations.js"></script>
 
-<!-- INTEGRASI SUPABASE CMS (Enin Bakehouse) -->
+<!-- 1. INTEGRASI SUPABASE CMS (Enin Bakehouse) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 (async function syncEninCMS() {
@@ -90,7 +90,6 @@
   try {
     const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    // 1. Terapkan Tampilan & Teks dari site_settings
     const { data: settings } = await db
       .from('site_settings')
       .select('*')
@@ -142,7 +141,6 @@
       }
     }
 
-    // 2. Muat Produk Tambahan dari tabel products
     const { data: products } = await db
       .from('products')
       .select('*')
@@ -180,6 +178,79 @@
   } catch (err) {
     console.warn('CMS sync skipped:', err);
   }
+})();
+</script>
+
+<!-- 2. PREVIEW BRIDGE (Click-to-Focus & Ketik Langsung - hanya aktif di iframe Admin Panel) -->
+<script>
+(function enableCMSPreviewBridge() {
+  if (window.self === window.top) return;
+
+  const targets = [
+    ['#home h1', 'hero_title', true],
+    ['#home .hero-copy p', 'hero_subtitle', false],
+    ['#story .note p:not(.quote)', 'about_text', false],
+    ['#home .hero-copy .row a.btn:first-child', 'cta_text', false],
+    ['#home .stage .shape img', 'banner_url', false]
+  ];
+
+  const style = document.createElement('style');
+  style.textContent = `
+    .cms-editable { cursor: pointer !important; outline: 2px dashed rgba(17,17,19,0.38); outline-offset: 4px; border-radius: 6px; transition: outline-color 0.2s, background 0.2s; }
+    .cms-editable:hover { outline-color: #111113; }
+    .cms-editable[contenteditable="true"] { cursor: text !important; outline: 2px solid #16a34a !important; background: rgba(255,255,255,0.22); }
+  `;
+  document.head.appendChild(style);
+
+  let mode = 'focus';
+
+  function applyMode(newMode) {
+    mode = newMode;
+    targets.forEach(([selector]) => {
+      const el = document.querySelector(selector);
+      if (!el) return;
+      el.classList.add('cms-editable');
+      const isText = el.tagName !== 'IMG';
+      if (mode === 'inline' && isText) {
+        el.setAttribute('contenteditable', 'true');
+        el.title = 'Ketik langsung di sini';
+      } else {
+        el.removeAttribute('contenteditable');
+        el.title = 'Klik untuk edit di Admin Panel';
+      }
+    });
+  }
+
+  targets.forEach(([selector, field, multiline]) => {
+    const el = document.querySelector(selector);
+    if (!el) return;
+    el.classList.add('cms-editable');
+
+    el.addEventListener('click', (e) => {
+      if (mode === 'focus' || el.tagName === 'IMG') {
+        e.preventDefault();
+        e.stopPropagation();
+        window.parent.postMessage({ type: 'CMS_FOCUS_FIELD', field }, '*');
+      } else if (el.tagName === 'A') {
+        e.preventDefault();
+      }
+    }, true);
+
+    if (el.tagName !== 'IMG') {
+      el.addEventListener('input', () => {
+        if (mode !== 'inline') return;
+        const val = multiline ? el.innerText.trim() : el.textContent.replace(/\s+/g, ' ').trim();
+        window.parent.postMessage({ type: 'CMS_INLINE_UPDATE', field, value: val }, '*');
+      });
+    }
+  });
+
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'CMS_SET_MODE') applyMode(e.data.mode);
+  });
+
+  applyMode('focus');
+  window.parent.postMessage({ type: 'CMS_READY' }, '*');
 })();
 </script>
 </body></html>
